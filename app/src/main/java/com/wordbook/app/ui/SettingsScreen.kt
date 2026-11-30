@@ -292,6 +292,7 @@ fun SettingsScreen(onAdd: (AddKind) -> Unit = {}) {
                         }
                     }
                     val wordsSummary = {
+                        (if (settings.examOn) "🎯 시험 단어장 먼저 · " else "") +
                         (if (settings.academyFirst) "학원 단어 먼저" else "학원·기본 섞어서") + " · " +
                             (if (settings.gradOn) "졸업 단어 가끔만" else "졸업 단어 꺼 둠")
                     }
