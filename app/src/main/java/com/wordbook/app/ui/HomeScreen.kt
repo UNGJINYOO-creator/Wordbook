@@ -163,16 +163,29 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // Counted when the home screen opens; good enough since reviews come due in whole days.
-    val dueCount = dao.observeDueCount(System.currentTimeMillis())
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
-    /** New words in 오늘 학습: every new 학원 word, plus built-in words up to the day's number (학원 단어 우선). */
-    val newCount = dao.observeAllWords().map { all ->
-        val fresh = all.filter { it.box == 0 && !it.mastered && !it.excluded }
-        val priority = com.wordbook.app.data.Priority(all, dao.getAllDecks(), settings.priorityOff)
-        com.wordbook.app.data.Priority.todayNew(
-            fresh, priority::first, StudyViewModel.newPerDay(settings), settings.academyMax, settings.fillBuiltIn, null,
-        ).size
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    /**
+     * What 오늘 학습 holds: new words (every new 학원 word, plus built-in words up to the day's number), or, with
+     * 🎯 시험 집중, the test deck's words still to do today and a few other reviews.
+     */
+    val plan = dao.observeAllWords().map { all ->
+        val now = System.currentTimeMillis()
+        val decks = dao.getAllDecks()
+        val priority = com.wordbook.app.data.Priority(all, decks, settings.priorityOff)
+        val focus = com.wordbook.app.data.ExamFocus.pick(all, decks, priority, settings.examOn, settings.examDeck, settings.examStreak)
+        val due = all.filter { it.box > 0 && it.dueAt <= now && !it.excluded }
+        if (focus != null) {
+            val today = com.wordbook.app.data.Graduate.day(now)
+            val todo = focus.todo(today)
+            val words = com.wordbook.app.data.ExamFocus.today(focus, due, priority::first, today)
+            TodayPlan(due = words.size - todo.size, new = 0, focus = focus, examToday = todo.size)
+        } else {
+            val fresh = all.filter { it.box == 0 && !it.mastered && !it.excluded }
+            val new = com.wordbook.app.data.Priority.todayNew(
+                fresh, priority::first, StudyViewModel.newPerDay(settings), settings.academyMax, settings.fillBuiltIn, null,
+            ).size
+            TodayPlan(due = due.size, new = new)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayPlan())
 
     var todayMs by mutableLongStateOf(0L)
         private set
@@ -406,8 +419,7 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val decks by vm.decks.collectAsStateWithLifecycle()
-    val dueCount by vm.dueCount.collectAsStateWithLifecycle()
-    val newCount by vm.newCount.collectAsStateWithLifecycle()
+    val plan by vm.plan.collectAsStateWithLifecycle()
     val sort by vm.sort.collectAsStateWithLifecycle()
     var pendingUri by rememberSaveable { mutableStateOf<String?>(null) }
     // 단어 추가: first "어디에 넣을까요?" (showAdd), then the same three ways (target != null && showWays).
@@ -500,7 +512,7 @@ fun HomeScreen(
                 TestBadge("🛠 이 폰은 테스트 모드예요 (비밀번호 없음 · 낚시 무제한) · 설정에서 끌 수 있어요")
             }
             item(key = "today", span = { GridItemSpan(maxLineSpan) }) {
-                TodayCard(dueCount, newCount, vm.todayMs, vm.goalMs, vm.streak, vm.stars, vm.level, vm.known, vm.total, vm.learned, vm.goalWords, vm.totalMs, vm.totalLearned, onToday)
+                TodayCard(plan, vm.todayMs, vm.goalMs, vm.streak, vm.stars, vm.level, vm.known, vm.total, vm.learned, vm.goalWords, vm.totalMs, vm.totalLearned, onToday)
             }
             // The day's fishing and the giant hunt side by side; each opens its own screen.
             item(key = "fishing", span = { GridItemSpan(maxLineSpan) }) {
@@ -873,10 +885,18 @@ private fun HomeHeader(level: Int, known: Int, total: Int, stars: Int, totalMs: 
     }
 }
 
+/** What 오늘 학습 holds today, for the home card. */
+data class TodayPlan(
+    val due: Int = 0,
+    val new: Int = 0,
+    val focus: com.wordbook.app.data.ExamFocus.Focus? = null,
+    /** 🎯 시험 words still to do today. */
+    val examToday: Int = 0,
+)
+
 @Composable
 private fun TodayCard(
-    dueCount: Int,
-    newCount: Int,
+    plan: TodayPlan,
     todayMs: Long,
     goalMs: Long,
     streak: Int,
@@ -890,6 +910,8 @@ private fun TodayCard(
     totalLearned: Int,
     onToday: () -> Unit,
 ) {
+    val dueCount = plan.due
+    val newCount = plan.new + plan.examToday
     // Tapping a number explains it in a small popup.
     var info by remember { mutableStateOf<Pair<String, String>?>(null) }
     info?.let { (title, body) ->
@@ -922,8 +944,9 @@ private fun TodayCard(
                     info = "⏱ 오늘 공부" to (
                         "오늘 공부한 시간이에요" + (if (goalMs > 0) ". 동그라미는 하루 최소 학습 시간 ${minutesText(goalMs)} 중 얼마나 했는지예요" else "") +
                             ". 화면을 한동안 안 건드리면 시간이 멈춰요.\n\n" +
+                            (if (plan.focus != null) "🎯 시험 단어 ${plan.examToday}개: 지금 집중하는 ${plan.focus.deck.name} 단어 중 오늘 할 단어예요.\n" else "") +
                             "📚 복습 ${dueCount}개: 잊을 때쯤 다시 보는 단어예요.\n" +
-                            "🆕 새 단어 ${newCount}개: 오늘 처음 배울 단어예요.\n" +
+                            (if (plan.focus == null) "🆕 새 단어 ${newCount}개: 오늘 처음 배울 단어예요.\n" else "🆕 다른 새 단어는 시험 단어를 다 외울 때까지 쉬어요.\n") +
                             "🔥 ${streak}일 연속: 하루도 안 빠지고 공부한 날이에요. 7일마다 배지와 선물 물고기를 받아요."
                         )
                 },
@@ -951,9 +974,39 @@ private fun TodayCard(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        "복습 ${dueCount}개 · 새 단어 ${newCount}개 · 🔥 ${streak}일 연속",
+                        (if (plan.focus != null) "🎯 시험 ${plan.examToday}개 · 복습 ${dueCount}개" else "복습 ${dueCount}개 · 새 단어 ${newCount}개") + " · 🔥 ${streak}일 연속",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline,
+                    )
+                }
+            }
+            plan.focus?.let { f ->
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                        .clickable {
+                            info = "🎯 시험 집중" to (
+                                "가장 최근에 추가한 ${f.deck.name}(${f.total}개)을 먼저 공부하고 있어요.\n\n" +
+                                    "분모 ${f.total}은 그 단어장 전체 단어 수, 분자 ${f.done}은 확실히 외운 단어 수예요. " +
+                                    "객관식·빈칸·듣고 쓰기에서 ${f.need}일 연속 맞히면 확실히 외운 단어가 돼요. 한 번 틀리면 처음부터 다시 세요.\n\n" +
+                                    "다 외울 때까지 이 단어들이 매일 나오고, 다른 단어장의 새 단어는 쉬어요. " +
+                                    "${f.total}/${f.total}이 되면 심슨·종합 단어가 다시 나와요. 설정 › 공부 설정에서 바꿀 수 있어요."
+                                )
+                        }
+                        .padding(12.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("🎯 ${f.deck.name} 집중", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("${f.done} / ${f.total} 완료 (${f.percent}%)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    ThickProgress(f.done / f.total.coerceAtLeast(1).toFloat(), Modifier.fillMaxWidth())
+                    Text(
+                        "${f.need}일 연속 맞히면 완료 · 다 외우면 다른 단어장이 다시 나와요",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
             }

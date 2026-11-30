@@ -157,6 +157,9 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
     private val giantStore = com.wordbook.app.data.Giant(app)
     /** 오늘 학습 with 학원 단어 먼저: these words are dealt before the rest. */
     private var firstIds = emptySet<Long>()
+    /** 🎯 시험 집중 in this 오늘 학습: the deck, and which of its words are done (for the 🎉 when the last one is). */
+    private var exam: com.wordbook.app.data.ExamFocus.Focus? = null
+    private var examDone = mutableSetOf<Long>()
 
     /** -1 with [review] = today's reviews across all decks; -1 with [allDecks] = every deck together. */
     private val deckId: Long = checkNotNull(handle.get<Long>("deckId"))
@@ -316,10 +319,22 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
                 review -> com.wordbook.app.data.Graduate.reviews(dao.getDueWords(System.currentTimeMillis()), grad)
                 wrongOnly -> wrongNote.ids.let { ids -> all.filter { it.id in ids && !it.excluded } }
                 test -> (if (deckId > 0) dao.getWords(deckId) else all).filter { !it.excluded }.shuffled().take(settings.testSize)
-                today -> {
+                today -> run {
                     // 학원 단어 우선: every new word of the added decks, then built-in words up to the day's number.
                     // 약점 맞춤: in each part the weak part of speech comes first.
-                    val priority = com.wordbook.app.data.Priority(all, dao.getAllDecks(), settings.priorityOff)
+                    val decks = dao.getAllDecks()
+                    val priority = com.wordbook.app.data.Priority(all, decks, settings.priorityOff)
+                    val due = com.wordbook.app.data.Graduate.reviews(dao.getDueWords(System.currentTimeMillis()), grad)
+                    // 🎯 시험 집중: the test deck's unfinished words every day; other new words wait until it is done.
+                    val focus = com.wordbook.app.data.ExamFocus.pick(all, decks, priority, settings.examOn, settings.examDeck, settings.examStreak)
+                    if (focus != null) {
+                        exam = focus
+                        examDone = focus.words.filter { com.wordbook.app.data.ExamFocus.done(it, focus.need) }.map { it.id }.toMutableSet()
+                        firstIds = focus.ids
+                        return@run com.wordbook.app.data.ExamFocus.today(
+                            focus, due, priority::first, com.wordbook.app.data.Graduate.day(System.currentTimeMillis()),
+                        )
+                    }
                     // Built-in words in book (DAY) order, so the 대양 원정 blocks of 100 fill one after another.
                     val rank = com.wordbook.app.data.DefaultDecks.rank(getApplication())
                     val fresh = all.filter { it.box == 0 && !it.mastered && !it.excluded }
@@ -333,7 +348,7 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
                     val picked = com.wordbook.app.data.Priority.todayNew(
                         fresh, priority::first, newPerDay(settings), settings.academyMax, settings.fillBuiltIn, weakness.pos,
                     )
-                    val words = com.wordbook.app.data.Graduate.reviews(dao.getDueWords(System.currentTimeMillis()), grad) + picked
+                    val words = due + picked
                     if (settings.academyFirst) firstIds = words.filter { priority.first(it) }.map { it.id }.toSet()
                     words
                 }
@@ -765,6 +780,12 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
                     } else w
                 }
                 else -> w
+            }
+        }
+        exam?.let { f ->
+            if (word.id in f.ids && com.wordbook.app.data.ExamFocus.done(updated, f.need) && examDone.add(word.id) && examDone.size >= f.total) {
+                celebrate("🎉 ${f.deck.name} ${f.total}/${f.total} 다 외웠어요! 이제 다른 단어장도 다시 나와요")
+                exam = null
             }
         }
         scheduled += word.id

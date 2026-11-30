@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.wordbook.app.data.AppDatabase
+import com.wordbook.app.data.ExamFocus
 import com.wordbook.app.data.FISH_MIX_DEFAULT
 import com.wordbook.app.data.Priority
 import com.wordbook.app.data.StudySettings
@@ -29,7 +30,8 @@ private val FishMixes = listOf(
     listOf(100, 0, 0) to "오늘 단어만",
 )
 
-fun academySummary(settings: StudySettings): String = listOf(
+fun academySummary(settings: StudySettings): String = listOfNotNull(
+    if (settings.examOn) "🎯 시험 집중 ${settings.examStreak}일" else null,
     if (settings.academyFirst) "학원 단어 먼저" else "섞어서",
     FishMixes.firstOrNull { it.first == settings.fishMix }?.second ?: settings.fishMix.let { "오늘 ${it[0]} · 학원 ${it[1]} · 기본 ${it[2]}" },
     "열대 " + if (settings.tropicalMode == TropicalMode.DECK) settings.tropicalMode.label else "${settings.tropicalChunk}단어마다",
@@ -67,6 +69,9 @@ fun AcademySettings(settings: StudySettings, study: Boolean = true, games: Boole
     var giant by remember { mutableStateOf(settings.giantAcademy) }
     var tropical by remember { mutableStateOf(settings.tropicalMode) }
     var chunk by remember { mutableIntStateOf(settings.tropicalChunk) }
+    var examOn by remember { mutableStateOf(settings.examOn) }
+    var examDeck by remember { mutableStateOf(settings.examDeck) }
+    var examStreak by remember { mutableIntStateOf(settings.examStreak) }
     Column(Modifier.fillMaxWidth()) {
         if (study) {
         Text(
@@ -88,6 +93,24 @@ fun AcademySettings(settings: StudySettings, study: Boolean = true, games: Boole
         Text("📅 오늘 학습", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
         SwitchRow("학원 단어 먼저", "새 단어와 복습 모두 학원 단어를 먼저 보여 줘요", first) { first = it; settings.academyFirst = it; onChange() }
         SwitchRow("모자라면 기본 단어로 채우기", "학원 새 단어가 하루 목표보다 적으면 1800단어에서 채워요", fill) { fill = it; settings.fillBuiltIn = it; onChange() }
+        Text("🎯 시험 집중", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
+        SwitchRow(
+            "시험 단어장 먼저 끝내기",
+            "가장 최근에 추가한 단어장(${ExamFocus.MAX_WORDS}개 이하)을 확실히 외울 때까지 매일 내고, 다른 새 단어는 쉬어요",
+            examOn,
+        ) { examOn = it; settings.examOn = it; onChange() }
+        if (examOn) {
+            Labeled("집중할 단어장", "자동이면 새 단어장을 넣을 때마다 그 단어장이 1순위가 돼요") {
+                Choice(examDeck, listOf(ExamFocus.AUTO to "가장 최근 추가") + decks.map { it.first to it.first }, recommended = ExamFocus.AUTO) {
+                    examDeck = it; settings.examDeck = it; onChange()
+                }
+            }
+            Labeled("확실히 외운 단어 기준", "객관식·빈칸·듣고 쓰기에서 며칠 연속 맞혀야 완료인지 (틀리면 처음부터)") {
+                NumberChoice(examStreak, listOf(2 to "2일", 3 to "3일", 5 to "5일"), "일", 10, min = 1, recommended = ExamFocus.STREAK) {
+                    examStreak = it; settings.examStreak = it; onChange()
+                }
+            }
+        }
         Labeled("하루 최대 학원 새 단어", "추가한 단어는 기본으로 그날 전부 나와요. 한 번에 아주 많이 넣었을 때만 줄여 주세요.") {
             NumberChoice(max, listOf(0 to "전부", 30 to "30개", 50 to "50개", 100 to "100개"), "개", 500, min = 0, recommended = 0) {
                 max = it; settings.academyMax = it; onChange()

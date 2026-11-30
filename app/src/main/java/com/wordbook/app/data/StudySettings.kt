@@ -320,6 +320,21 @@ class StudySettings(context: Context) {
         get() = prefs.getInt("academyMax", 0)
         set(v) = prefs.edit().putInt("academyMax", v).apply()
 
+    /** 🎯 시험 집중: the newest small added deck first, other new words wait until it is done. */
+    var examOn: Boolean
+        get() = prefs.getBoolean("examOn", true)
+        set(v) = prefs.edit().putBoolean("examOn", v).apply()
+
+    /** Days in a row a 시험 word must be answered right to count as 확실히 외움. */
+    var examStreak: Int
+        get() = prefs.getInt("examStreak", ExamFocus.STREAK).coerceAtLeast(1)
+        set(v) = prefs.edit().putInt("examStreak", v.coerceAtLeast(1)).apply()
+
+    /** The 시험 집중 deck's name, or [ExamFocus.AUTO] for the newest added deck. */
+    var examDeck: String
+        get() = prefs.getString("examDeck", ExamFocus.AUTO) ?: ExamFocus.AUTO
+        set(v) = prefs.edit().putString("examDeck", v).apply()
+
     /** How the 열대 바다 fish split the 학원 words. */
     var tropicalMode: TropicalMode
         get() = runCatching { TropicalMode.valueOf(prefs.getString("tropicalMode", null)!!) }.getOrDefault(TropicalMode.BATCH)
