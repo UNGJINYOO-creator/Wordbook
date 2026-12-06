@@ -30,10 +30,13 @@ object Telegram {
     suspend fun send(token: String, chatIds: String, text: String): String? = withContext(Dispatchers.IO) {
         val ids = splitIds(chatIds)
         if (token.isBlank() || ids.isEmpty()) return@withContext "봇 토큰과 채팅 ID를 먼저 입력하세요"
+        val parts = split(text)
         val errors = ids.mapNotNull { id ->
             runCatching {
-                val r = call(token, "sendMessage", mapOf("chat_id" to id, "text" to text))
-                if (r.optBoolean("ok")) null else "$id: ${r.optString("description", "보내기 실패")}"
+                parts.firstNotNullOfOrNull { part ->
+                    val r = call(token, "sendMessage", mapOf("chat_id" to id, "text" to part))
+                    if (r.optBoolean("ok")) null else "$id: ${r.optString("description", "보내기 실패")}"
+                }
             }.getOrElse { "연결 실패: ${it.message}" }
         }
         errors.distinct().joinToString("\n").ifEmpty { null }
@@ -77,6 +80,25 @@ object Telegram {
             }
             errors.distinct().joinToString("\n").ifEmpty { null }
         }
+
+    /** Telegram takes at most 4096 characters a message: longer text goes in parts, cut between lines. */
+    fun split(text: String, max: Int = 3900): List<String> {
+        if (text.length <= max) return listOf(text)
+        val parts = mutableListOf<String>()
+        val cur = StringBuilder()
+        for (line in text.lines()) {
+            var rest = line
+            while (rest.length > max) {
+                if (cur.isNotEmpty()) { parts += cur.toString(); cur.clear() }
+                parts += rest.take(max); rest = rest.drop(max)
+            }
+            if (cur.length + rest.length + 1 > max) { parts += cur.toString(); cur.clear() }
+            if (cur.isNotEmpty()) cur.append('\n')
+            cur.append(rest)
+        }
+        if (cur.isNotBlank()) parts += cur.toString()
+        return parts.filter { it.isNotBlank() }
+    }
 
     fun splitIds(chatIds: String) = chatIds.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 

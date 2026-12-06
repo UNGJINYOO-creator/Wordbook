@@ -68,6 +68,36 @@ object EveningReport {
         return error
     }
 
+    /**
+     * The detailed 주간 리포트 (the same as the 복습·통계 screen), once a week on Sunday evening right after the
+     * evening report. If the phone missed Sunday (off, no network), it goes on Monday or Tuesday instead.
+     * Returns null when sent or not due, or an error message.
+     */
+    suspend fun sendWeekly(context: Context, force: Boolean = false): String? {
+        val settings = StudySettings(context)
+        if (settings.telegramToken.isBlank() || settings.telegramChatId.isBlank()) return "텔레그램이 아직 연결되지 않았어요"
+        if (force) return Telegram.send(settings.telegramToken, settings.telegramChatId, WeeklyReport.build(context).telegramText())
+        // The evening report just synced, so the other device's mark is already here.
+        val p = prefs(context)
+        if (!weeklyDue(p.getString("weekSent", null))) return null
+        p.edit().putString("weekSent", today()).commit()
+        com.wordbook.app.sync.FamilySync.run(context)
+        val error = Telegram.send(settings.telegramToken, settings.telegramChatId, WeeklyReport.build(context).telegramText())
+        if (error != null) p.edit().remove("weekSent").commit()
+        return error
+    }
+
+    /** True on Sunday, Monday or Tuesday when nothing was sent since the last Sunday. */
+    internal fun weeklyDue(lastSent: String?, now: Calendar = Calendar.getInstance()): Boolean {
+        val day = now.get(Calendar.DAY_OF_WEEK)
+        if (day != Calendar.SUNDAY && day != Calendar.MONDAY && day != Calendar.TUESDAY) return false
+        val sunday = (now.clone() as Calendar).apply {
+            while (get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) add(Calendar.DAY_OF_YEAR, -1)
+        }
+        val lastSunday = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(sunday.time)
+        return lastSent == null || lastSent < lastSunday
+    }
+
     private val posNames = mapOf("명" to "명사", "동" to "동사", "형" to "형용사", "부" to "부사")
     private val modeNames = mapOf(StudyMode.CHOICE to "객관식", StudyMode.MEANING_CHOICE to "뜻 고르기", StudyMode.SPELLING to "빈칸", StudyMode.DICTATION to "듣고 쓰기")
     private fun pct(right: Int, n: Int) = if (n == 0) 0 else right * 100 / n
@@ -171,6 +201,7 @@ class EveningReportReceiver : BroadcastReceiver() {
         val result = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { EveningReport.send(context) }
+            runCatching { EveningReport.sendWeekly(context) }
             result.finish()
         }
     }

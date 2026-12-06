@@ -60,6 +60,76 @@ data class WeeklyReport(
 
     val hasData: Boolean get() = totalMs > 0 || answered > 0
 
+    /** The whole 주간 리포트 as one Telegram message for the parents (sent on Sundays, see [EveningReport.sendWeekly]). */
+    fun telegramText(): String = buildString {
+        fun min(ms: Long) = ms / 60_000
+        fun diff(now: Long, before: Long, unit: String) = when {
+            now > before -> " (지난주보다 +${now - before}$unit)"
+            now < before -> " (지난주보다 -${before - now}$unit)"
+            else -> ""
+        }
+        append("📊 낚아보카 주간 리포트 · $name\n$rangeLabel\n")
+        if (!hasData) {
+            append("\n이번 주에는 공부 기록이 없어요.\n")
+            if (dueNext.sumOf { it.second } > 0) append("📅 다음 7일 동안 복습할 단어가 ${dueNext.sumOf { it.second }}개 있어요.\n")
+            return@buildString
+        }
+
+        append("\n⏱ 공부 시간 ${min(totalMs)}분${diff(min(totalMs), min(prevMs), "분")}\n")
+        append("🌱 새로 익힌 단어 ${learned}개${diff(learned.toLong(), prevLearned.toLong(), "개")}\n")
+        append("✅ 문제 ${answered}개" + (accuracy?.let { " · 정답률 $it%" + (prevAccuracy?.let { p -> " (지난주 $p%)" } ?: "") } ?: "") + "\n")
+        append("🔥 연속 ${streak}일 · Lv.$level $levelTitle · 외운 단어 $known / ${total}개\n")
+
+        append("\n📅 요일별\n")
+        append(days.joinToString(" · ") { d -> "${d.label} ${min(d.ms)}분" + when (d.goalMet) { true -> "✅"; false -> "❌"; null -> "" } })
+        append(if (goalMinutes > 0) "\n(하루 목표 ${goalMinutes}분)\n" else "\n")
+
+        append("\n👍 잘한 점\n").append(good.joinToString("\n") { "· $it" }).append("\n")
+        append("\n⚠️ 살펴볼 점\n").append(watch.joinToString("\n") { "· $it" }).append("\n")
+        append("\n📌 다음 주 계획\n").append(plan.joinToString("\n") { "· $it" }).append("\n")
+        if (tips.isNotEmpty()) append("\n💡 부모님께\n").append(tips.joinToString("\n") { "· $it" }).append("\n")
+
+        if (stages.total > 0) {
+            append("\n🧠 기억 상태 (${stages.total}개): 장기 기억 ${stages.longTerm} · 복습 중 ${stages.reviewing} · 학습 중 ${stages.learning} · 아직 안 배움 ${stages.new}\n")
+        }
+        if (byKind.isNotEmpty()) append("🕐 공부 방식: " + byKind.filter { it.second >= 60_000 }.joinToString(" · ") { "${it.first} ${min(it.second)}분" }.ifEmpty { "1분 미만" } + "\n")
+        byBand.filter { it.ms >= 60_000 }.takeIf { it.isNotEmpty() }?.let { bands ->
+            append("🌗 시간대: " + bands.joinToString(" · ") { b -> "${b.label} ${min(b.ms)}분" + (b.accuracy?.let { " (정답률 $it%)" } ?: "") } + "\n")
+        }
+        if (byPos.isNotEmpty()) append("📖 품사별 정답률: " + byPos.joinToString(" · ") { "${it.first} ${it.second}%" } + "\n")
+        if (reasons.isNotEmpty()) append("❓ 틀린 이유: " + reasons.joinToString(" · ") { "${it.first} ${it.second}번" } + "\n")
+
+        if (decks.isNotEmpty()) {
+            append("\n📚 단어장별 진도\n")
+            decks.forEach { d ->
+                append("· ${d.name}: 외운 단어 ${d.known}/${d.words}개 · ${d.answered}문제" + (d.accuracy?.let { " · 정답률 $it%" } ?: "") + "\n")
+            }
+        }
+        if (hardWords.isNotEmpty()) {
+            append("\n🔁 가장 많이 틀린 단어\n")
+            hardWords.forEachIndexed { i, w ->
+                val pos = if (w.pos.isNotBlank()) " (${w.pos})" else ""
+                val meaning = if (w.meaning.isNotBlank()) " ${w.meaning.take(20)}" else ""
+                append("${i + 1}. ${w.text}$pos$meaning — ${w.misses}번, ${w.detail}\n")
+            }
+        }
+        if (dictation.second > 0 || speech.first > 0) {
+            append("\n")
+            if (dictation.second > 0) append("🎧 듣고 쓰기 ${dictation.first} / ${dictation.second}개 맞힘\n")
+            if (speech.first > 0) {
+                append("🗣 말하기 성공 ${speech.second} / ${speech.first}개")
+                if (speech.third.isNotEmpty()) append(" · 어려웠던 단어: ${speech.third.take(5).joinToString(", ")}")
+                append("\n")
+            }
+        }
+        if (fishing.isNotEmpty()) {
+            append("\n🎣 낚시 일지 (${fishing.size}일)\n")
+            fishing.forEach { (day, fish) -> append("· $day: $fish\n") }
+        }
+        val dueTotal = dueNext.sumOf { it.second }
+        if (dueTotal > 0) append("\n🗓 다음 7일 복습 ${dueTotal}개: " + dueNext.joinToString(" · ") { "${it.first} ${it.second}" } + "\n")
+    }
+
     companion object {
         val posNames = mapOf(
             "명" to "명사", "동" to "동사", "형" to "형용사", "부" to "부사",
