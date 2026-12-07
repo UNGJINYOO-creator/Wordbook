@@ -397,6 +397,13 @@ fun TelegramEditor(settings: StudySettings) {
                 status = error ?: "저녁 리포트를 미리 보냈어요"
             }
         }, enabled = token.isNotBlank() && chatId.isNotBlank()) { Text("📊 저녁 리포트 지금 미리 보내기") }
+        TextButton(onClick = {
+            scope.launch {
+                status = "보내는 중…"
+                val error = com.wordbook.app.data.EveningReport.sendWeekly(context, force = true)
+                status = error ?: "주간 리포트를 보냈어요 (매주 일요일 저녁에도 자동으로 와요)"
+            }
+        }, enabled = token.isNotBlank() && chatId.isNotBlank()) { Text("📈 주간 리포트 지금 보내기") }
         status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
     }
 }
@@ -411,7 +418,7 @@ fun ParentAlerts(settings: StudySettings) {
     var backup by remember { mutableStateOf(settings.telegramBackup) }
     val context = androidx.compose.ui.platform.LocalContext.current
     Column {
-        Labeled("🌙 저녁 리포트 보내는 시간", "하루 한 통: 세 줄 요약, 약한 부분, 낚시·원정·시험 결과를 짧게 모아서 보내요") {
+        Labeled("🌙 저녁 리포트 보내는 시간", "하루 한 통: 세 줄 요약, 약한 부분, 낚시·원정·시험 결과를 짧게 모아서 보내요. 일요일에는 자세한 주간 리포트도 함께 보내요") {
             NumberChoice(reportHour, Opt.reportHour, "시", 23, min = 0, recommended = 21) {
                 reportHour = it; settings.reportHour = it; com.wordbook.app.data.EveningReport.schedule(context)
             }
