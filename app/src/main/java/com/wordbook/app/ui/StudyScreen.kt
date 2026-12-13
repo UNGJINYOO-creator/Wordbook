@@ -175,14 +175,23 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
     private val wrongNote = WrongNote(app)
     /** 시험 모드: settings.testSize random words, each asked once with no second chance; the score goes to Telegram. */
     val test: Boolean = handle.get<Boolean>("test") ?: false
+    /** 불규칙동사 100 on this phone: its words get the 3단 카드 and the 과거·과거분사 받아쓰기. */
+    private val verbDeck = com.wordbook.app.data.IrregularVerbs.deckId(app)
+    /** The deck's tile was tapped: 3단 카드, then 빈칸 받아쓰기 (단어장 보기 first when it is on in 설정). */
+    private val verbSession = verbDeck > 0 && deckId == verbDeck && handle.get<String>("mode") == null && handle.get<Boolean>("test") != true
+    fun verbOf(w: Word): com.wordbook.app.data.IrregularVerbs.Verb? =
+        if (verbDeck > 0 && w.deckId == verbDeck) com.wordbook.app.data.IrregularVerbs.find(w.text) else null
     /** Ways of studying checked for this session on the deck screen; otherwise the settings ones. */
     private val modes: List<StudyMode> =
         if (handle.get<Boolean>("test") == true) {
             settings.modes.filter { it.isChoice || it == StudyMode.SPELLING || it == StudyMode.DICTATION }
                 .ifEmpty { listOf(StudyMode.CHOICE, StudyMode.SPELLING) }
+        } else if (verbSession) {
+            listOfNotNull(StudyMode.LIST.takeIf { it in settings.modes }, StudyMode.CARD, StudyMode.SPELLING)
         } else decodeModes(handle.get<String>("mode")) ?: settings.modes
     private val staged: Boolean =
         if (handle.get<Boolean>("test") == true) false
+        else if (verbSession) true
         else handle.get<String>("staged")?.toBooleanStrictOrNull() ?: settings.staged
     private val audio = app.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
     /**
@@ -285,6 +294,11 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
         private set
     var pickedId by mutableStateOf<Long?>(null)
         private set
+    /** The current word's 불규칙동사 forms (null for other words). */
+    var verb by mutableStateOf<com.wordbook.app.data.IrregularVerbs.Verb?>(null)
+        private set
+    /** 3단 카드: 0 = 현재 only, 1 = 과거 open, 2 = 과거분사 open. */
+    var verbStage by mutableStateOf(0)
 
     /** All words, for wrong options in multiple choice. */
     private var pool = listOf<Word>()
@@ -487,6 +501,8 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
     }
 
     private fun order(words: List<Word>): List<Word> {
+        // 패턴 묶음: 불규칙동사 100 goes group by group (A-A-A, A-B-B …).
+        if (verbDeck > 0 && deckId == verbDeck) return com.wordbook.app.data.IrregularVerbs.groupOrder(words, shuffle)
         fun plain(w: List<Word>) = if (shuffle) w.shuffled() else w.sortedBy { it.text.lowercase() }
         if (firstIds.isEmpty()) return plain(words)
         val (first, rest) = words.partition { it.id in firstIds }
@@ -568,12 +584,14 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
         flipped = false
         answered = null
         pickedId = null
+        verbStage = 0
         questionAt = System.currentTimeMillis()
         lastResponse = ""
         answerMs = 0L
         turn++
         val word = hand.firstOrNull()
         current = word
+        verb = word?.let { verbOf(it) }
         if (word == null) {
             nextStep()
             return
@@ -606,6 +624,13 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
         if (m == StudyMode.MEANING_CHOICE && (word.meaning.isBlank() || otherMeanings.size < 3)) m = StudyMode.CHOICE
         if (m == StudyMode.CHOICE && others.size < 3) m = StudyMode.CARD
         if (m != StudyMode.CARD && word.text.length < 2) m = StudyMode.CARD
+        // 불규칙동사: spelling and dictation become 빈칸 받아쓰기 (write 과거 and 과거분사 from the present form).
+        if (verb != null && (m == StudyMode.SPELLING || m == StudyMode.DICTATION)) {
+            mode = StudyMode.SPELLING
+            pattern = allBlanks(word)
+            modeNote = null
+            return
+        }
         mode = m
         if (m.isChoice) {
             // Prefer wrong options with the same part of speech so the answer isn't obvious.
@@ -675,6 +700,15 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
         lastResponse = choice.text
         answerMs = System.currentTimeMillis() - questionAt
         answered = choice.id == word.id
+    }
+
+    /** 빈칸 받아쓰기 of a 불규칙동사: right only when both forms are. */
+    fun submitVerb(past: String, pp: String) {
+        touch()
+        val v = verb ?: return
+        answered = com.wordbook.app.data.IrregularVerbs.matches(past, v.past) && com.wordbook.app.data.IrregularVerbs.matches(pp, v.pp)
+        lastResponse = "${past.trim()} – ${pp.trim()}"
+        answerMs = System.currentTimeMillis() - questionAt
     }
 
     fun submit(input: String) {
@@ -953,8 +987,9 @@ fun StudyScreen(
                     initialCover = ListCover.of(vm.listCover),
                     onCover = { vm.listCover = it.ordinal },
                     last = vm.stepIndex == vm.stepCount - 1,
-                    onSpeak = { w -> tts?.speak(w.text, TextToSpeech.QUEUE_FLUSH, null, "l${w.id}") },
+                    onSpeak = { w -> tts?.speak(vm.verbOf(w)?.speech ?: w.text, TextToSpeech.QUEUE_FLUSH, null, "l${w.id}") },
                     onDone = vm::nextStep,
+                    lineOf = { vm.verbOf(it)?.line },
                 )
                 else -> vm.current?.let { word ->
                     // imePadding keeps the content above the keyboard in typing quizzes.
@@ -1049,7 +1084,16 @@ fun StudyScreen(
                                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                                 )
                                 StudyMode.SPELLING, StudyMode.DICTATION -> Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    TypingQuiz(
+                                    val v = vm.verb
+                                    if (v != null) VerbQuiz(
+                                        word = word,
+                                        verb = v,
+                                        answered = vm.answered,
+                                        onSubmit = vm::submitVerb,
+                                        onNext = vm::next,
+                                        onActivity = vm::touch,
+                                        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                                    ) else TypingQuiz(
                                     word = word,
                                     pattern = if (vm.mode == StudyMode.SPELLING) vm.pattern
                                     else word.text.map { if (it.isLetter()) '_' else it }.joinToString(""),
@@ -1073,7 +1117,21 @@ fun StudyScreen(
                                         flipped = vm.flipped,
                                         canUndo = vm.canUndo,
                                         onFlip = { vm.flipped = !vm.flipped },
-                                        onSpeak = { speak() },
+                                        verb = vm.verb,
+                                        verbStage = vm.verbStage,
+                                        onVerbTap = {
+                                            vm.touch()
+                                            if (vm.verbStage < 2) vm.verbStage++
+                                            // Each tap says the form that just opened.
+                                            vm.verb?.let { v ->
+                                                val form = if (vm.verbStage == 1) v.past else v.pp
+                                                tts?.speak(form.substringBefore('/'), TextToSpeech.QUEUE_FLUSH, null, "v${word.id}${vm.verbStage}")
+                                            }
+                                        },
+                                        onSpeak = {
+                                            val v = vm.verb
+                                            if (v != null && vm.verbStage >= 2) tts?.speak(v.speech, TextToSpeech.QUEUE_FLUSH, null, "v${word.id}") else speak()
+                                        },
                                         onSay = say,
                                         canSay = !sayDone,
                                         onResult = vm::mark,
@@ -1096,7 +1154,7 @@ fun StudyScreen(
                                     Spacer(Modifier.height(16.dp))
                                     // One guide line instead of buttons: the gestures themselves are the controls.
                                     Text(
-                                        "카드를 탭하면 해석이 보여요" + if (vm.canUndo) " · → 이전 카드" else "",
+                                        (if (vm.verb != null) "탭할 때마다 과거 → 과거분사가 보여요" else "카드를 탭하면 해석이 보여요") + if (vm.canUndo) " · → 이전 카드" else "",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.outline,
                                     )
@@ -1136,6 +1194,9 @@ private fun SwipeCard(
     onFlip: () -> Unit,
     onSpeak: () -> Unit,
     onSay: () -> Unit,
+    verb: com.wordbook.app.data.IrregularVerbs.Verb? = null,
+    verbStage: Int = 0,
+    onVerbTap: () -> Unit = {},
     canSay: Boolean = true,
     onResult: (Answer) -> Unit,
     onUndo: () -> Unit,
@@ -1250,7 +1311,8 @@ private fun SwipeCard(
         contentAlignment = Alignment.Center,
     ) {
         Card(
-            onClick = onFlip,
+            // 3단 카드: taps open 과거, then 과거분사, instead of turning the card over.
+            onClick = if (verb != null) onVerbTap else onFlip,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.75f, matchHeightConstraintsFirst = true)
@@ -1264,7 +1326,7 @@ private fun SwipeCard(
         ) {
             val showingBack = rotation > 90f
             // The side shown first is the "front"; with backFirst the meaning comes first.
-            val showWord = showingBack == backFirst
+            val showWord = verb != null || showingBack == backFirst
             Box(
                 Modifier.fillMaxSize().graphicsLayer { if (showingBack) rotationY = 180f }.padding(24.dp),
                 contentAlignment = Alignment.Center,
@@ -1278,7 +1340,9 @@ private fun SwipeCard(
                         modifier = Modifier.align(Alignment.TopEnd),
                     )
                     // No inner scrolling: it would fight the up/down swipes. Long words get a smaller size instead.
-                    Column(
+                    if (verb != null) Box(Modifier.padding(top = 20.dp, bottom = 52.dp), contentAlignment = Alignment.Center) {
+                        VerbCardFace(word, verb, verbStage, textScale)
+                    } else Column(
                         Modifier.padding(top = 20.dp, bottom = 52.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -1474,6 +1538,8 @@ private fun WordListStep(
     last: Boolean,
     onSpeak: (Word) -> Unit,
     onDone: () -> Unit,
+    /** 불규칙동사: "leave – left – left" in place of the bare word. */
+    lineOf: (Word) -> String? = { null },
 ) {
     var cover by remember { mutableStateOf(initialCover) }
     var revealed by remember(cover) { mutableStateOf(emptySet<Long>()) }
@@ -1493,7 +1559,7 @@ private fun WordListStep(
                 val c = if (w.id in revealed) ListCover.NONE else cover
                 ListItem(
                     headlineContent = {
-                        if (c == ListCover.WORD) CoverBar() else Text(w.text, style = MaterialTheme.typography.titleLarge)
+                        if (c == ListCover.WORD) CoverBar() else Text(lineOf(w) ?: w.text, style = MaterialTheme.typography.titleLarge)
                     },
                     supportingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
