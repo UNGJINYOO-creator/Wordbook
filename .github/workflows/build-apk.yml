@@ -3,6 +3,8 @@ name: Build APK
 on:
   push:
     branches: [main]
+  # Pull requests only build and test (no release), so a change is checked before it is merged.
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -36,6 +38,7 @@ jobs:
 
       # Publishes each build on the Releases page so the APK can be downloaded straight to a phone.
       - uses: softprops/action-gh-release@v2
+        if: github.event_name != 'pull_request'
         with:
           tag_name: build-${{ github.run_number }}
           name: 단어장 빌드 ${{ github.run_number }}
