@@ -28,9 +28,12 @@ object IrregularVerbs {
         val group: Group,
         val tip: String = "",
     ) {
-        /** "leave – left – left" with the first spelling of each. */
-        val line: String get() = "$base – ${past.substringBefore('/')} – ${pp.substringBefore('/')}"
-        val speech: String get() = "$base, ${past.substringBefore('/')}, ${pp.substringBefore('/')}"
+        /** What the card shows: the main spelling only (the others are still accepted), was/were for be. */
+        val pastShown: String get() = if (base == "be") past else past.substringBefore('/')
+        val ppShown: String get() = pp.substringBefore('/')
+        /** "leave – left – left". */
+        val line: String get() = "$base – $pastShown – $ppShown"
+        val speech: String get() = "$base, ${past.substringBefore('/')}, $ppShown"
     }
 
     private val G = Group.entries
@@ -47,7 +50,7 @@ object IrregularVerbs {
         Verb("break", "깨어지다/깨다", "broke", "broken", Group.EN),
         Verb("bring", "가져오다", "brought", "brought", Group.ABB, "-ought 가족: bring·buy·fight·think"),
         Verb("build", "짓다", "built", "built", Group.ABB, "d → t"),
-        Verb("burn", "타다/태우다", "burnt/burned", "burnt/burned", Group.ABB),
+        Verb("burn", "타다/태우다", "burned/burnt", "burned/burnt", Group.ABB),
         Verb("buy", "사다", "bought", "bought", Group.ABB, "-ought 가족: bring·buy·fight·think"),
         Verb("catch", "잡다", "caught", "caught", Group.ABB, "-aught 가족: catch·teach"),
         Verb("choose", "선택하다", "chose", "chosen", Group.EN),
@@ -56,7 +59,7 @@ object IrregularVerbs {
         Verb("cut", "자르다", "cut", "cut", Group.AAA),
         Verb("do", "하다", "did", "done", Group.ODD),
         Verb("draw", "그리다", "drew", "drawn", Group.EN),
-        Verb("dream", "꿈을 꾸다", "dreamt/dreamed", "dreamt/dreamed", Group.ABB),
+        Verb("dream", "꿈을 꾸다", "dreamed/dreamt", "dreamed/dreamt", Group.ABB),
         Verb("drink", "마시다", "drank", "drunk", Group.IAU),
         Verb("drive", "운전하다", "drove", "driven", Group.EN),
         Verb("eat", "먹다", "ate", "eaten", Group.EN),
@@ -70,7 +73,7 @@ object IrregularVerbs {
         Verb("forget", "잊다", "forgot", "forgotten/forgot", Group.EN),
         Verb("forgive", "용서하다", "forgave", "forgiven", Group.EN),
         Verb("freeze", "얼다", "froze", "frozen", Group.EN),
-        Verb("get", "얻다", "got", "got/gotten", Group.ABB, "과거분사는 got, gotten 둘 다 맞아요"),
+        Verb("get", "얻다", "got", "gotten/got", Group.ABB, "과거분사는 gotten, got 둘 다 맞아요"),
         Verb("give", "주다", "gave", "given", Group.EN),
         Verb("go", "가다", "went", "gone", Group.ODD),
         Verb("grow", "자라다", "grew", "grown", Group.EN),
@@ -87,8 +90,8 @@ object IrregularVerbs {
         Verb("lead", "이끌다", "led", "led", Group.ABB),
         Verb("leave", "떠나다/남겨 놓다", "left", "left", Group.ABB),
         Verb("lend", "빌려주다", "lent", "lent", Group.ABB, "d → t"),
-        Verb("let", "~하게 하다", "let", "let", Group.AAA),
-        Verb("lie", "누워 있다", "lay", "lain", Group.EN, "lay(놓다)-laid-laid 와 헷갈리지 않기"),
+        Verb("let", "~하게하다", "let", "let", Group.AAA),
+        Verb("lie", "누워있다", "lay", "lain", Group.EN, "lay(놓다)-laid-laid 와 헷갈리지 않기"),
         Verb("lose", "잃다/지다", "lost", "lost", Group.ABB),
         Verb("make", "만들다", "made", "made", Group.ABB),
         Verb("mean", "~라는 의미이다", "meant", "meant", Group.ABB),
@@ -115,7 +118,7 @@ object IrregularVerbs {
         Verb("sit", "앉다", "sat", "sat", Group.ABB),
         Verb("sleep", "잠자다", "slept", "slept", Group.ABB),
         Verb("speak", "말하다", "spoke", "spoken", Group.EN),
-        Verb("spend", "(시간·돈을) 보내다/쓰다", "spent", "spent", Group.ABB, "d → t"),
+        Verb("spend", "보내다", "spent", "spent", Group.ABB, "d → t"),
         Verb("spread", "퍼지다", "spread", "spread", Group.AAA),
         Verb("stand", "서다", "stood", "stood", Group.ABB),
         Verb("steal", "훔치다", "stole", "stolen", Group.EN),
@@ -123,7 +126,7 @@ object IrregularVerbs {
         Verb("strike", "치다", "struck", "struck", Group.ABB),
         Verb("swim", "수영하다", "swam", "swum", Group.IAU),
         Verb("swing", "흔들리다", "swung", "swung", Group.ABB),
-        Verb("take", "가지고 가다/데리고 가다", "took", "taken", Group.EN),
+        Verb("take", "가지고가다/데리고가다", "took", "taken", Group.EN),
         Verb("teach", "가르치다", "taught", "taught", Group.ABB, "-aught 가족: catch·teach"),
         Verb("tear", "찢다", "tore", "torn", Group.EN),
         Verb("tell", "말하다", "told", "told", Group.ABB, "-old 가족: sell·tell"),
@@ -164,11 +167,18 @@ object IrregularVerbs {
             .flatMap { if (shuffle) it.shuffled() else it.sortedBy { w -> all.indexOfFirst { v -> v.base == w.text.lowercase() } } }
     }
 
-    /** Adds the deck once. createdAt/addedAt = 0 so it never jumps ahead of the family's own 학원·시험 decks. */
+    /**
+     * Adds the deck once (createdAt/addedAt = 0 so it never jumps ahead of the family's own 학원·시험 decks), and on
+     * every start keeps it exactly the test sheet's 100 verbs and meanings: other words go, missing ones come back.
+     */
     suspend fun seed(context: Context) {
         val prefs = context.applicationContext.getSharedPreferences("defaults", Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_SEEDED, false)) return
         val dao = AppDatabase.get(context).wordDao()
+        if (prefs.getBoolean(KEY_SEEDED, false)) {
+            val id = prefs.getLong(KEY_DECK, 0L)
+            if (id > 0 && dao.getDeck(id) != null) keepSheet(dao, id)
+            return
+        }
         // Family sync may have brought the deck over already.
         val existing = dao.getAllDecks().firstOrNull { it.name == DECK_NAME && !it.isCollection }
         val id = existing?.id ?: dao.insertDeck(Deck(name = DECK_NAME, emoji = "🔁", createdAt = 0, shuffle = false))
@@ -176,5 +186,25 @@ object IrregularVerbs {
             dao.insertWords(all.map { Word(deckId = id, text = it.base, pos = "동", meaning = it.meaning, example = it.line, addedAt = 0) })
         }
         prefs.edit().putBoolean(KEY_SEEDED, true).putLong(KEY_DECK, id).apply()
+        if (existing != null) keepSheet(dao, id)
+    }
+
+    private suspend fun keepSheet(dao: WordDao, deckId: Long) {
+        val words = dao.getOwnWords(deckId)
+        val byText = words.groupBy { it.text.trim().lowercase() }
+        // Not on the sheet, or a second copy of a verb: removed (the first copy keeps its progress).
+        val extra = words.filter { w -> find(w.text) == null } +
+            byText.values.filter { it.size > 1 }.flatMap { it.drop(1) }.filter { find(it.text) != null }
+        if (extra.isNotEmpty()) dao.deleteWords(extra)
+        val fixed = byText.values.mapNotNull { it.first() }.mapNotNull { w ->
+            val v = find(w.text) ?: return@mapNotNull null
+            val right = w.copy(text = v.base, pos = "동", meaning = v.meaning, example = v.line)
+            right.takeIf { it != w }
+        }
+        if (fixed.isNotEmpty()) dao.updateWords(fixed)
+        val missing = all.filter { it.base !in byText.keys }
+        if (missing.isNotEmpty()) {
+            dao.insertWords(missing.map { Word(deckId = deckId, text = it.base, pos = "동", meaning = it.meaning, example = it.line, addedAt = 0) })
+        }
     }
 }

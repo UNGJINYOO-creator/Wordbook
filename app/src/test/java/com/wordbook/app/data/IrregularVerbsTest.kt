@@ -11,6 +11,12 @@ class IrregularVerbsTest {
         assertEquals(100, IrregularVerbs.all.map { it.base }.toSet().size)
     }
 
+    @Test fun cardsShowOneForm() {
+        assertEquals("burn – burned – burned", IrregularVerbs.find("burn")!!.line)
+        assertEquals("fit – fit – fit", IrregularVerbs.find("fit")!!.line)
+        assertEquals("be – was/were – been", IrregularVerbs.find("be")!!.line)
+    }
+
     @Test fun commonMistakesAreWrong() {
         assertFalse(IrregularVerbs.matches("maden", IrregularVerbs.find("make")!!.pp))
         assertFalse(IrregularVerbs.matches("letten", IrregularVerbs.find("let")!!.pp))
