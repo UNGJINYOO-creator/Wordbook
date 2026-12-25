@@ -1361,7 +1361,7 @@ private fun GoalChecklist(goal: com.wordbook.app.data.DailyGoal.Status, onInfo: 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("📋 오늘 목표", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text(
-                "$onCount개 중 ${doneCount}개 완료",
+                "${onCount}개 중 ${doneCount}개 완료",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = if (goal.done) okColor else missColor,
