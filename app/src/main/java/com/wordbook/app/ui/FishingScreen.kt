@@ -250,15 +250,13 @@ class FishingViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshLock() {
         triesLeft = fishing.triesLeft
-        val goalMinutes = settings.dailyGoalMinutes
-        val goalWords = settings.dailyWords
+        // Same rule as the home card: every goal that is switched on (time AND words) must be met.
+        val goal = com.wordbook.app.data.DailyGoal.today(getApplication())
         lockReason = when {
             pool.size < 4 -> "단어가 4개 이상 있어야 낚시를 할 수 있어요"
             testMode -> null
-            goalMinutes > 0 && stats.studyMs < goalMinutes * 60_000L ->
-                "오늘 학습 시간 ${goalMinutes}분을 채우면 열려요 (지금 ${stats.studyMs / 60_000}분)"
-            goalMinutes <= 0 && goalWords > 0 && stats.learnedCount < goalWords ->
-                "오늘 목표 ${goalWords}단어를 채우면 열려요 (지금 ${stats.learnedCount}개)"
+            goal.anyGoal && !goal.done -> "오늘 목표를 채우면 열려요\n" +
+                listOfNotNull(if (goal.timeOn) goal.timeLine() else null, if (goal.wordsOn) goal.wordLine() else null).joinToString("\n")
             triesLeft <= 0 -> "오늘 도전 기회를 다 썼어요. 내일 다시 도전해요!"
             else -> null
         }

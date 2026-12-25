@@ -49,8 +49,10 @@ data class WeeklyReport(
     val watch: List<String>,
     val plan: List<String>,
     val tips: List<String>,
+    /** 하루 단어 목표 (0 = off); a day is ✅ only when time and words were both met. */
+    val goalWords: Int = 0,
 ) {
-    data class Day(val label: String, val date: String, val ms: Long, val goalMet: Boolean?)
+    data class Day(val label: String, val date: String, val ms: Long, val goalMet: Boolean?, val words: Int = 0)
     data class Band(val label: String, val ms: Long, val accuracy: Int?)
     data class Stages(val new: Int, val learning: Int, val reviewing: Int, val longTerm: Int) {
         val total: Int get() = new + learning + reviewing + longTerm
@@ -81,8 +83,8 @@ data class WeeklyReport(
         append("🔥 연속 ${streak}일 · Lv.$level $levelTitle · 외운 단어 $known / ${total}개\n")
 
         append("\n📅 요일별\n")
-        append(days.joinToString(" · ") { d -> "${d.label} ${min(d.ms)}분" + when (d.goalMet) { true -> "✅"; false -> "❌"; null -> "" } })
-        append(if (goalMinutes > 0) "\n(하루 목표 ${goalMinutes}분)\n" else "\n")
+        append(days.joinToString(" · ") { d -> "${d.label} ${min(d.ms)}분" + (if (goalWords > 0) "·${d.words}단어" else "") + when (d.goalMet) { true -> "✅"; false -> "❌"; null -> "" } })
+        append(if (goalMinutes > 0 || goalWords > 0) "\n(하루 목표 ${DailyGoal.goalText(goalMinutes, goalWords)}" + (if (goalMinutes > 0 && goalWords > 0) ", 둘 다 채워야 ✅" else "") + ")\n" else "\n")
 
         append("\n👍 잘한 점\n").append(good.joinToString("\n") { "· $it" }).append("\n")
         append("\n⚠️ 살펴볼 점\n").append(watch.joinToString("\n") { "· $it" }).append("\n")
@@ -235,9 +237,12 @@ data class WeeklyReport(
             fun weekday(n: Int) = Calendar.getInstance().apply { time = dateOf(n) }.get(Calendar.DAY_OF_WEEK).let { weekdays[it - 1] }
 
             val goal = settings.dailyGoalMinutes
+            val goalWords = settings.dailyWords
+            // ✅ only when time AND words were both met (the same rule as the home card).
             val days = (6 downTo 0).map { n ->
                 val ms = stats.msOn(n)
-                Day(weekday(n), shortFormat.format(dateOf(n)), ms, if (goal > 0) ms >= goal * 60_000L else null)
+                val w = stats.wordsOn(n)
+                Day(weekday(n), shortFormat.format(dateOf(n)), ms, DailyGoal.met(goal, ms, goalWords, w), w)
             }
             val week = (0..6).flatMap { log.read(it) }
             val prev = (7..13).flatMap { log.read(it) }
@@ -329,7 +334,7 @@ data class WeeklyReport(
             val level = game.level
             val stages = stagesOf(words)
             val summary = Summary(
-                days = days, goalMinutes = goal, accuracy = accuracy, prevAccuracy = prevAccuracy,
+                days = days, goalMinutes = goal, goalWords = goalWords, accuracy = accuracy, prevAccuracy = prevAccuracy,
                 learned = learned, prevLearned = prevLearned, streak = stats.streak, byPos = byPos,
                 reasons = reasons, hardWords = hardWords, dueThisWeek = dueNext.sumOf { it.second },
                 dictation = dictation,
@@ -339,6 +344,7 @@ data class WeeklyReport(
                 rangeLabel = "${shortFormat.format(dateOf(6))}(${weekday(6)}) ~ ${shortFormat.format(dateOf(0))}(${weekday(0)})",
                 days = days,
                 goalMinutes = goal,
+                goalWords = goalWords,
                 totalMs = totalMs,
                 prevMs = prevMs,
                 learned = learned,
@@ -386,6 +392,7 @@ data class WeeklyReport(
         val hardWords: List<HardWord>,
         val dueThisWeek: Int,
         val dictation: Pair<Int, Int>,
+        val goalWords: Int = 0,
     ) {
         private fun minutes(ms: Long) = ms / 60_000
         private val best = days.maxByOrNull { it.ms }?.takeIf { it.ms >= 60_000 }
@@ -400,7 +407,7 @@ data class WeeklyReport(
         }.take(3).ifEmpty { listOf("이번 주 공부 기록이 쌓이면 잘한 점을 찾아 드려요.") }
 
         fun watch(): List<String> = buildList {
-            if (missed.isNotEmpty()) add("${missed.joinToString("·") { it.label }}요일에 하루 목표(${goalMinutes}분)를 못 채웠어요.")
+            if (missed.isNotEmpty()) add("${missed.joinToString("·") { it.label }}요일에 하루 목표(${DailyGoal.goalText(goalMinutes, goalWords)})를 못 채웠어요.")
             if (accuracy != null && prevAccuracy != null && accuracy < prevAccuracy - 2) add("정답률이 지난주보다 ${prevAccuracy - accuracy}%p 내려갔어요.")
             byPos.lastOrNull()?.takeIf { it.second < 75 && byPos.size >= 2 }?.let { add("${it.first} 정답률이 ${it.second}%로 가장 낮아요.") }
             reasons.firstOrNull()?.takeIf { it.second >= 3 }?.let { add("틀린 문제 중 '${it.first}'가 ${it.second}번으로 가장 많아요.") }

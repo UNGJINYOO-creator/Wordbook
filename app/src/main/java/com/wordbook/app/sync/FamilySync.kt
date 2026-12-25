@@ -270,7 +270,7 @@ object PrefCodec {
     private val DAY = Regex("\\d{4}-\\d{2}-\\d{2}")
 
     /** Keys whose value is a set of word ids. */
-    private val ID_SETS = setOf("giant/confirmed", "giant/tropicalRight", "masterCheck/ids", "fishing/seen", "history/ever", "history/proven")
+    private val ID_SETS = setOf("giant/confirmed", "giant/tropicalRight", "masterCheck/ids", "fishing/seen", "history/ever", "history/proven", "daily/card")
 
     /** Also the 학원 words landed on each giant (giant/extra_0, extra_1 …). */
     private fun isIdSet(key: String) = key in ID_SETS || key.startsWith("giant/extra_")

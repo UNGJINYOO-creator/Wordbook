@@ -404,7 +404,10 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
             while (true) {
                 delay(1000)
                 if (loading || finished) continue
-                paused = System.currentTimeMillis() - lastTouch > idleMs
+                val idle = System.currentTimeMillis() - lastTouch
+                paused = idle > idleMs
+                // Screen open but untouched: kept for "why isn't today done?" (one stretch counts at most 10 minutes).
+                if (paused && !test && idle <= idleMs + PAUSE_CAP_MS) stats.addPausedMs(1000)
                 if (!paused) {
                     stats.addStudyMs(1000, mode.name)
                     todayMs = stats.studyMs
@@ -489,11 +492,7 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
 
     /** Every goal that is switched on is met: one short line to the parents (the full report comes in the evening). */
     private fun checkAllGoals() {
-        val words = settings.dailyWords
-        val minutes = settings.dailyGoalMinutes
-        if (words <= 0 && minutes <= 0) return
-        if (words > 0 && stats.learnedCount < words) return
-        if (minutes > 0 && stats.studyMs < minutes * 60_000L) return
+        if (!com.wordbook.app.data.DailyGoal.today(getApplication()).done) return
         if (stats.allGoalsNotified) return
         stats.allGoalsNotified = true
         // Sent quietly: the child doesn't see a notice about it.
@@ -739,6 +738,7 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
         if (guessed && answer != Answer.UNKNOWN) celebrate("너무 빨라요! 뜻을 읽고 골라요 🙂", sound = false)
         // 뜻 카드 swipes for the lock screen's 최근 공부한 단어 (quiz answers are read from the answer log).
         if (mode == StudyMode.CARD && !test) com.wordbook.app.data.RecentStudy.note(getApplication<Application>(), word.id, answer != Answer.MASTERED)
+        if (mode == StudyMode.CARD && !test && answer != Answer.UNKNOWN) stats.addCard(word.id)
         if (mode != StudyMode.CARD) {
             answerLog.add(
                 AnswerEntry(
@@ -904,6 +904,8 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
 
     companion object {
         const val NEW_PER_DAY = 20
+        /** One untouched stretch adds at most this much to today's 멈춘 시간. */
+        const val PAUSE_CAP_MS = 10 * 60_000L
 
         /** New words in 오늘 학습: the daily word goal, or [NEW_PER_DAY] without one. */
         fun newPerDay(settings: StudySettings) = settings.dailyWords.takeIf { it > 0 } ?: NEW_PER_DAY

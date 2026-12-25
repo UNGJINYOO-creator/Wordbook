@@ -41,17 +41,7 @@ object Reminder {
     }
 
     /** What is still missing today, or null when the goals are met. */
-    fun missing(context: Context): String? {
-        val settings = StudySettings(context)
-        val stats = DailyStats(context)
-        val parts = mutableListOf<String>()
-        if (settings.dailyWords > 0 && stats.learnedCount < settings.dailyWords) {
-            parts += "단어 ${settings.dailyWords - stats.learnedCount}개"
-        }
-        val goalMs = settings.dailyGoalMinutes * 60_000L
-        if (goalMs > 0 && stats.studyMs < goalMs) parts += "${(goalMs - stats.studyMs + 59_999) / 60_000}분"
-        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
-    }
+    fun missing(context: Context): String? = DailyGoal.today(context).missing
 
     fun notifyChild(context: Context, text: String) {
         val manager = context.getSystemService(NotificationManager::class.java)

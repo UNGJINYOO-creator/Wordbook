@@ -54,6 +54,25 @@ class DailyStats(context: Context) {
         return true
     }
 
+    /** Ids of words swiped 외웠어요/헷갈려요 on a 뜻 카드 today (shown as "not counted yet" when not quiz-right). */
+    val cardToday: Set<Long>
+        get() { ensureToday(); return prefs.getStringSet("card", emptySet())!!.mapNotNull { it.toLongOrNull() }.toSet() }
+
+    fun addCard(wordId: Long) {
+        ensureToday()
+        val ids = prefs.getStringSet("card", emptySet())!!
+        if (wordId.toString() in ids) return
+        prefs.edit().putStringSet("card", ids + wordId.toString()).apply()
+    }
+
+    /** Time the study screen was open but untouched today, so the timer stood still. */
+    val pausedMs: Long get() { ensureToday(); return prefs.getLong("paused", 0) }
+
+    fun addPausedMs(ms: Long) {
+        ensureToday()
+        prefs.edit().putLong("paused", prefs.getLong("paused", 0) + ms).apply()
+    }
+
     /** Words counted toward the word goal over the last [n] days, today included. */
     fun wordsLastDays(n: Int): Int = (0 until n).sumOf { history.getInt("words_${daysAgo(it)}", 0) }
 
