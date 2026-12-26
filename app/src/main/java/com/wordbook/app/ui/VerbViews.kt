@@ -43,7 +43,7 @@ private val WrongRed = Color(0xFFC62828)
 /** 현재 / 과거 / 과거분사 in three boxes; a form not shown yet is "?". */
 @Composable
 fun VerbForms(verb: IrregularVerbs.Verb, shown: Int, scale: Float = 1f, marks: List<Boolean?> = listOf(null, null, null)) {
-    val forms = listOf("현재" to verb.base, "과거" to verb.past, "과거분사" to verb.pp)
+    val forms = listOf("현재" to verb.base, "과거" to verb.pastShown, "과거분사" to verb.ppShown)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         forms.forEachIndexed { i, (label, form) ->
             val open = i <= shown
