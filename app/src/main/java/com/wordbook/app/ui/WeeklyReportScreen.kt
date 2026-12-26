@@ -118,7 +118,7 @@ fun WeeklyReportScreen(onBack: () -> Unit, vm: WeeklyReportViewModel = viewModel
             item { LevelPanel(r) }
             item { SummaryPanel(r) }
             item {
-                ReportPanel("요일별 공부 시간", if (r.goalMinutes > 0) "하루 목표 ${r.goalMinutes}분 · 회색은 목표 미달" else null) {
+                ReportPanel("요일별 공부 시간", if (r.goalMinutes > 0 || r.goalWords > 0) "하루 목표 ${com.wordbook.app.data.DailyGoal.goalText(r.goalMinutes, r.goalWords)}" + (if (r.goalMinutes > 0 && r.goalWords > 0) " (둘 다)" else "") + " · 회색은 목표 미달" else null) {
                     DayBars(r)
                 }
             }
@@ -379,6 +379,7 @@ private fun DayBars(r: WeeklyReport) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(d.label, style = MaterialTheme.typography.labelMedium)
                 Text(d.date, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                if (r.goalWords > 0) Text("${d.words}단어", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                 when (d.goalMet) {
                     true -> Text("✓ 달성", style = MaterialTheme.typography.labelSmall, color = Good)
                     false -> Text("△ 미달", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A5A00))

@@ -108,7 +108,8 @@ object EveningReport {
         val stats = DailyStats(context)
         val answers = AnswerLog(context).read()
         val dao = AppDatabase.get(context).wordDao()
-        val missing = Reminder.missing(context)
+        val goal = DailyGoal.detailed(context)
+        val missing = goal.missing
         val endOfTomorrow = Calendar.getInstance().apply {
             add(Calendar.DAY_OF_YEAR, 1)
             set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59); set(Calendar.SECOND, 59)
@@ -146,7 +147,12 @@ object EveningReport {
 
         return buildString {
             append("🌙 낚아보카 저녁 리포트 · ${SimpleDateFormat("M월 d일 (E)", Locale.KOREA).format(Date())}\n\n")
-            if (missing != null) append("⏰ 아직 오늘 목표까지 $missing 남았어요\n")
+            // The first line answers "did they finish today?" with the numbers, then why not.
+            goal.headline()?.let { append(it).append("\n") }
+            if (missing != null) {
+                append("⏰ 아직 오늘 목표까지 $missing 남았어요\n")
+                goal.reasons().drop(if (goal.wordsOk) 0 else 1).take(3).forEach { append("   · ").append(it).append("\n") }
+            }
             append("👍 ${good.joinToString(" · ").ifEmpty { "오늘은 아직 공부 기록이 없어요" }}\n")
             append("⚠️ ${worry.joinToString(" · ").ifEmpty { "특별히 약한 부분은 없어요" }}\n")
             append("📅 내일: 복습 ${due}개 + 새 단어 ${newWords}개\n")

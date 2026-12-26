@@ -229,6 +229,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     var giant by mutableStateOf<com.wordbook.app.data.GiantState?>(null)
         private set
 
+    /** Today's goals: time, words and why they aren't met yet. */
+    var goal by mutableStateOf(com.wordbook.app.data.DailyGoal.Status(0, 0, 0, 0))
+        private set
+
     /** Re-reads today's numbers; called whenever the home screen is shown. */
     fun refresh() {
         todayMs = stats.studyMs
@@ -238,14 +242,21 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         totalMs = stats.totalStudyMs
         totalLearned = stats.totalLearned
         wrongCount = wrongNote.ids.size
-        val timeLeft = settings.dailyGoalMinutes > 0 && stats.studyMs < settings.dailyGoalMinutes * 60_000L
-        val wordsLeft = settings.dailyGoalMinutes <= 0 && settings.dailyWords > 0 && stats.learnedCount < settings.dailyWords
+        // 오늘의 낚시 opens only when every goal that is switched on is met (time AND words).
+        val g = com.wordbook.app.data.DailyGoal.today(getApplication())
+        goal = g
+        viewModelScope.launch {
+            goal = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.wordbook.app.data.DailyGoal.detailed(getApplication())
+            }
+        }
+        val locked = g.anyGoal && !g.done
         val test = com.wordbook.app.data.TestMode.isOn(getApplication())
         testMode = test
-        fishOpen = test || (!timeLeft && !wordsLeft && fishing.triesLeft > 0)
+        fishOpen = test || (!locked && fishing.triesLeft > 0)
         fishLine = when {
             test -> "🛠 테스트 모드: 언제든 열려요"
-            timeLeft || wordsLeft -> "🔒 오늘 목표를 채우면 열려요"
+            locked -> "🔒 오늘 목표를 채우면 열려요 (" + g.missing + " 남음)"
             fishing.caughtToday -> "오늘 ${fishing.caughtFishToday} 낚았어요! 🎣"
             fishing.triesLeft <= 0 -> "내일 또 낚으러 와요 🎣"
             else -> "열렸어요! 도전해 보세요" + fishing.triesNote
@@ -512,7 +523,7 @@ fun HomeScreen(
                 TestBadge("🛠 이 폰은 테스트 모드예요 (비밀번호 없음 · 낚시 무제한) · 설정에서 끌 수 있어요")
             }
             item(key = "today", span = { GridItemSpan(maxLineSpan) }) {
-                TodayCard(plan, vm.todayMs, vm.goalMs, vm.streak, vm.stars, vm.level, vm.known, vm.total, vm.learned, vm.goalWords, vm.totalMs, vm.totalLearned, onToday)
+                TodayCard(plan, vm.todayMs, vm.goalMs, vm.streak, vm.stars, vm.level, vm.known, vm.total, vm.learned, vm.goalWords, vm.totalMs, vm.totalLearned, vm.goal, onToday)
             }
             // The day's fishing and the giant hunt side by side; each opens its own screen.
             item(key = "fishing", span = { GridItemSpan(maxLineSpan) }) {
@@ -908,6 +919,7 @@ private fun TodayCard(
     goalWords: Int,
     totalMs: Long,
     totalLearned: Int,
+    goal: com.wordbook.app.data.DailyGoal.Status,
     onToday: () -> Unit,
 ) {
     val dueCount = plan.due
@@ -928,8 +940,7 @@ private fun TodayCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(18.dp)) {
-            val goalsDone = (goalWords > 0 || goalMs > 0) &&
-                (goalWords == 0 || learned >= goalWords) && (goalMs == 0L || todayMs >= goalMs)
+            val goalsDone = goal.done
             if (goalsDone) {
                 Text(
                     "✅ 오늘 목표 달성!",
@@ -942,7 +953,8 @@ private fun TodayCard(
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
                     info = "⏱ 오늘 공부" to (
-                        "오늘 공부한 시간이에요" + (if (goalMs > 0) ". 동그라미는 하루 최소 학습 시간 ${minutesText(goalMs)} 중 얼마나 했는지예요" else "") +
+                        "오늘 공부한 시간이에요" +
+                            (if (goal.anyGoal) ". 동그라미는 오늘 목표(" + com.wordbook.app.data.DailyGoal.goalText(goal.goalMinutes, goal.goalWords) + ")를 얼마나 채웠는지예요. 시간과 단어를 둘 다 채워야 100%가 돼요" else "") +
                             ". 화면을 한동안 안 건드리면 시간이 멈춰요.\n\n" +
                             (if (plan.focus != null) "🎯 시험 단어 ${plan.examToday}개: 지금 집중하는 ${plan.focus.deck.name} 단어 중 오늘 할 단어예요.\n" else "") +
                             "📚 복습 ${dueCount}개: 잊을 때쯤 다시 보는 단어예요.\n" +
@@ -953,7 +965,7 @@ private fun TodayCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                    val progress = if (goalMs > 0) (todayMs / goalMs.toFloat()).coerceAtMost(1f) else 0f
+                    val progress = goal.progress
                     CircularProgressIndicator(
                         progress = { progress },
                         modifier = Modifier.size(64.dp),
@@ -962,7 +974,7 @@ private fun TodayCard(
                         gapSize = 0.dp,
                     )
                     Text(
-                        if (goalMs > 0) "${(progress * 100).toInt()}%" else "🔥$streak",
+                        if (goal.anyGoal) "${(progress * 100).toInt()}%" else "🔥$streak",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -1010,28 +1022,9 @@ private fun TodayCard(
                     )
                 }
             }
-            if (goalWords > 0) {
+            if (goal.anyGoal) {
                 Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
-                        info = "🧠 오늘 외운 단어" to (
-                            "오늘 객관식·빈칸·듣고 쓰기 문제에서 맞힌 서로 다른 단어 수예요. 뜻 카드 넘기기는 세지 않아요.\n\n" +
-                                "하루 목표는 ${goalWords}개예요. 목표를 채우면 🎣 오늘의 낚시가 열리고, " +
-                                "외운 한 단어마다 물고기 한 마리를 낚아요."
-                            )
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("🧠 오늘 외운 단어", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        if (learned >= goalWords) "$learned / $goalWords 달성 🎉" else "$learned / $goalWords",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                ThickProgress((learned / goalWords.toFloat()).coerceAtMost(1f), Modifier.fillMaxWidth())
+                GoalChecklist(goal) { info = it }
             }
             Spacer(Modifier.height(12.dp))
             if (goalsDone) {
@@ -1334,4 +1327,78 @@ enum class AddKind { ADD, DECK, COLLECTION }
 /** A way of adding words picked in the settings, carried out by the home screen. */
 object AddRequest {
     var kind by mutableStateOf<AddKind?>(null)
+}
+
+/**
+ * 오늘 목표 checklist: each switched-on goal with ✅/❌ and how much is left, then why it isn't done yet.
+ * Shown on the child's phone and (with family sync) on the parents' phone, so both see the same rule.
+ */
+@Composable
+private fun GoalChecklist(goal: com.wordbook.app.data.DailyGoal.Status, onInfo: (Pair<String, String>) -> Unit) {
+    val okColor = Color(0xFF1B7A3A)
+    val missColor = Color(0xFFB3261E)
+    val doneCount = listOf(goal.timeOn && goal.timeOk, goal.wordsOn && goal.wordsOk).count { it }
+    val onCount = listOf(goal.timeOn, goal.wordsOn).count { it }
+    val reasons = goal.reasons()
+    val explain = {
+        onInfo(
+            (if (goal.done) "✅ 오늘 목표 달성" else "❓ 왜 아직 안 끝났어요?") to buildString {
+                append("오늘 목표는 " + com.wordbook.app.data.DailyGoal.goalText(goal.goalMinutes, goal.goalWords) + "예요")
+                append(if (onCount > 1) ". 둘 다 채워야 완료예요.\n\n" else ".\n\n")
+                if (goal.timeOn) append(goal.timeLine()).append("\n")
+                if (goal.wordsOn) append(goal.wordLine()).append("\n")
+                if (reasons.isNotEmpty()) append("\n").append(reasons.joinToString("\n") { "• $it" })
+                if (goal.done) append("\n잘했어요! 🎉 낚시가 열렸어요.") else append("\n남은 것: ${goal.missing}")
+            },
+        )
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(if (goal.done) Color(0xFFE7F6EC) else Color(0xFFFDECEA).copy(alpha = 0.6f))
+            .clickable { explain() }
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("📋 오늘 목표", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(
+                "${onCount}개 중 ${doneCount}개 완료",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = if (goal.done) okColor else missColor,
+            )
+        }
+        if (goal.timeOn) GoalLine(okColor, missColor, 
+            "공부 시간", "${goal.minutes} / ${goal.goalMinutes}분", goal.timeOk, "${goal.minutesLeft}분",
+            (goal.studyMs / (goal.goalMinutes * 60_000f)).coerceIn(0f, 1f),
+        )
+        if (goal.wordsOn) GoalLine(okColor, missColor, 
+            "외운 단어", "${goal.words} / ${goal.goalWords}개", goal.wordsOk, "${goal.wordsLeft}개",
+            (goal.words / goal.goalWords.toFloat()).coerceIn(0f, 1f),
+        )
+        if (!goal.done) {
+            Text(
+                goal.shortReason() + "  › 자세히",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GoalLine(okColor: Color, missColor: Color, label: String, now: String, ok: Boolean, left: String, progress: Float) {
+    Spacer(Modifier.height(8.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (ok) "✅" else "❌", style = MaterialTheme.typography.labelLarge)
+        Text(" $label", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        Text(
+            now + if (ok) "" else "  ($left 더)",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = if (ok) okColor else missColor,
+        )
+    }
+    Spacer(Modifier.height(4.dp))
+    ThickProgress(progress, Modifier.fillMaxWidth())
 }
