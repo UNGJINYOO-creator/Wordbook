@@ -19,9 +19,12 @@ object DefaultDecks {
 
     @Volatile private var rankCache: Map<String, Int>? = null
 
-    /** Each built-in word's place in the book (0 = DAY 1's first word); other words are not in it. */
-    fun rank(context: Context): Map<String, Int> = rankCache ?: wordOrder(context).withIndex()
-        .associate { (i, t) -> t to i }.let { m -> rankCache = m; m }
+    /**
+     * Each built-in word's place in the book (0 = DAY 1's first word), the 중3 도전 600 after the 1800; other words
+     * are not in it.
+     */
+    fun rank(context: Context): Map<String, Int> = rankCache ?: (wordOrder(context) + Challenge600.wordOrder(context))
+        .distinct().withIndex().associate { (i, t) -> t to i }.let { m -> rankCache = m; m }
 
     /** Book order for built-in words (spelling first seen wins), after every word not in the book. */
     fun bookRank(rank: Map<String, Int>, w: Word): Int = rank[w.text.trim().lowercase()] ?: -1
