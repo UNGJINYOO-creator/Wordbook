@@ -359,6 +359,8 @@ class StudyViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
                                 .thenBy { com.wordbook.app.data.DefaultDecks.bookRank(rank, it) }
                                 .thenBy { it.id },
                         )
+                        // 중3 도전 600: a few each day among the built-in words until the 1800 are all started.
+                        .let { com.wordbook.app.data.Challenge600.mix(it, priority::first, priority::challenge) }
                     val picked = com.wordbook.app.data.Priority.todayNew(
                         fresh, priority::first, newPerDay(settings), settings.academyMax, settings.fillBuiltIn, weakness.pos,
                     )
