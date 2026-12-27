@@ -17,14 +17,9 @@ class Priority(words: List<Word>, decks: List<Deck>, offNames: Set<String>) {
     /** The built-in 중학 영단어 deck: the one holding the most addedAt = 0 words. */
     private val builtInDeck: Long? = words.filter { it.addedAt == 0L }.groupingBy { it.deckId }.eachCount().maxByOrNull { it.value }?.key
     private val off: Set<Long> = decks.filter { it.name in offNames }.map { it.id }.toSet()
-    /** The 중3 도전 600 decks: built-in words too, mixed in after the 1800 (see [Challenge600]). */
-    private val challengeDecks: Set<Long> = decks.filter { Challenge600.isDeck(it) }.map { it.id }.toSet()
 
     /** A word of an added deck (switched on or off). */
-    fun added(w: Word): Boolean = w.deckId !in challengeDecks && (w.addedAt != 0L || (builtInDeck != null && w.deckId != builtInDeck))
-
-    /** A word of the 중3 도전 600 decks. */
-    fun challenge(w: Word): Boolean = w.deckId in challengeDecks
+    fun added(w: Word): Boolean = w.addedAt != 0L || (builtInDeck != null && w.deckId != builtInDeck)
 
     /** A 학원 word: an added deck that is switched on. */
     fun first(w: Word): Boolean = added(w) && w.deckId !in off
