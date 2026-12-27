@@ -52,7 +52,7 @@ object DailyGoal {
             ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
 
         fun timeLine() = "⏱ 공부 시간 ${minutes}분 / ${goalMinutes}분 " + if (timeOk) "✅" else "❌ ${minutesLeft}분 더"
-        fun wordLine() = "📝 외운 단어 ${words}개 / ${goalWords}개 " + if (wordsOk) "✅" else "❌ ${wordsLeft}개 더"
+        fun wordLine() = "📝 맞힌 단어 ${words}개 / ${goalWords}개 " + if (wordsOk) "✅" else "❌ ${wordsLeft}개 더"
 
         /** One short line for the parents: "❌ 오늘 미완료: 시간 25/20분 ✅ · 단어 12/20개 ❌". */
         fun headline(): String? {
@@ -78,7 +78,7 @@ object DailyGoal {
         /** Why a goal is not met yet, in plain words (empty when it is met). */
         fun reasons(): List<String> = buildList {
             if (!wordsOk) {
-                add("외운 단어는 객관식·뜻 고르기·빈칸·듣고 쓰기에서 맞힌 단어만 세요. 뜻 카드를 넘기기만 한 건 안 세요.")
+                add("맞힌 단어는 객관식·뜻 고르기·빈칸·듣고 쓰기에서 맞힌 단어만 세요. 뜻 카드를 넘기기만 한 건 안 세요.")
                 if (cardOnly > 0) add("뜻 카드로만 본 단어 ${cardOnly}개는 아직 안 셌어요. 문제로 맞히면 세요.")
                 if (guessed > 0) add("너무 빨리 찍은 객관식 ${guessed}개는 안 셌어요.")
                 if (wrongOnly > 0) add("틀리기만 한 단어 ${wrongOnly}개는 다시 맞혀야 세요.")

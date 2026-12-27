@@ -934,6 +934,27 @@ private fun TodayCard(
             confirmButton = { TextButton(onClick = { info = null }) { Text("알겠어요") } },
         )
     }
+    // One explanation for both rows: what each number means, and why today isn't done yet.
+    val reasons = goal.reasons()
+    val explain = {
+        info = (if (goal.done) "✅ 오늘 목표 달성" else "❓ 왜 아직 안 끝났어요?") to buildString {
+            if (goal.anyGoal) {
+                append("오늘 할 일은 " + com.wordbook.app.data.DailyGoal.goalText(goal.goalMinutes, goal.goalWords) + "예요")
+                append(if (goal.timeOn && goal.wordsOn) ". 둘 다 채워야 끝나요.\n\n" else ".\n\n")
+                if (goal.timeOn) append(goal.timeLine()).append("\n")
+                if (goal.wordsOn) append(goal.wordLine()).append("\n")
+                if (reasons.isNotEmpty()) append("\n").append(reasons.joinToString("\n") { "• $it" }).append("\n")
+                if (goal.done) append("\n잘했어요! 🎉 낚시가 열렸어요.\n") else append("\n남은 것: ${goal.missing}\n")
+            } else {
+                append("오늘 ${minutesText(todayMs)} 공부했어요. 화면을 한동안 안 건드리면 시간이 멈춰요.\n")
+            }
+            append("\n오늘 학습에 들어 있는 단어\n")
+            if (plan.focus != null) append("🎯 시험 단어 ${plan.examToday}개 (${plan.focus.deck.name})\n")
+            append("📚 복습 ${dueCount}개: 잊을 때쯤 다시 보는 단어\n")
+            if (plan.focus == null) append("🆕 새 단어 ${newCount}개\n") else append("🆕 다른 새 단어는 시험 단어를 다 외울 때까지 쉬어요\n")
+            append("🔥 ${streak}일 연속 공부 중 (7일마다 배지와 선물 물고기)")
+        }
+    }
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -941,92 +962,28 @@ private fun TodayCard(
     ) {
         Column(Modifier.padding(18.dp)) {
             val goalsDone = goal.done
-            if (goalsDone) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "✅ 오늘 목표 달성!",
-                    style = MaterialTheme.typography.labelLarge,
+                    if (goalsDone) "✅ 오늘 목표 달성!" else "오늘 할 일",
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF1B7A3A),
-                    modifier = Modifier.padding(bottom = 10.dp).background(Color(0xFFE7F6EC), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+                    color = if (goalsDone) Color(0xFF1B7A3A) else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
                 )
+                Text("🔥 ${streak}일", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
             }
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
-                    info = "⏱ 오늘 공부" to (
-                        "오늘 공부한 시간이에요" +
-                            (if (goal.anyGoal) ". 동그라미는 오늘 목표(" + com.wordbook.app.data.DailyGoal.goalText(goal.goalMinutes, goal.goalWords) + ")를 얼마나 채웠는지예요. 시간과 단어를 둘 다 채워야 100%가 돼요" else "") +
-                            ". 화면을 한동안 안 건드리면 시간이 멈춰요.\n\n" +
-                            (if (plan.focus != null) "🎯 시험 단어 ${plan.examToday}개: 지금 집중하는 ${plan.focus.deck.name} 단어 중 오늘 할 단어예요.\n" else "") +
-                            "📚 복습 ${dueCount}개: 잊을 때쯤 다시 보는 단어예요.\n" +
-                            (if (plan.focus == null) "🆕 새 단어 ${newCount}개: 오늘 처음 배울 단어예요.\n" else "🆕 다른 새 단어는 시험 단어를 다 외울 때까지 쉬어요.\n") +
-                            "🔥 ${streak}일 연속: 하루도 안 빠지고 공부한 날이에요. 7일마다 배지와 선물 물고기를 받아요."
-                        )
-                },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                    val progress = goal.progress
-                    CircularProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.size(64.dp),
-                        strokeWidth = 7.dp,
-                        trackColor = MaterialTheme.colorScheme.outlineVariant,
-                        gapSize = 0.dp,
-                    )
-                    Text(
-                        if (goal.anyGoal) "${(progress * 100).toInt()}%" else "🔥$streak",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+            // Two rows only: time and words, each with its own bar. Tap either for the why.
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { explain() }) {
+                if (goal.timeOn) {
+                    GoalLine("⏱ 공부 시간", "${goal.minutes} / ${goal.goalMinutes}분", goal.timeOk, (goal.studyMs / (goal.goalMinutes * 60_000f)).coerceIn(0f, 1f))
+                } else {
+                    GoalLine("⏱ 공부 시간", minutesText(todayMs), null, null)
                 }
-                Column(Modifier.padding(start = 14.dp)) {
-                    Text(
-                        "오늘 " + minutesText(todayMs) + if (goalMs > 0) " / ${minutesText(goalMs)}" else "",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        (if (plan.focus != null) "🎯 시험 ${plan.examToday}개 · 복습 ${dueCount}개" else "복습 ${dueCount}개 · 새 단어 ${newCount}개") + " · 🔥 ${streak}일 연속",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline,
-                    )
+                if (goal.wordsOn) {
+                    GoalLine("📝 맞힌 단어", "${goal.words} / ${goal.goalWords}개", goal.wordsOk, (goal.words / goal.goalWords.toFloat()).coerceIn(0f, 1f))
                 }
             }
-            plan.focus?.let { f ->
-                Spacer(Modifier.height(12.dp))
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-                        .clickable {
-                            info = "🎯 시험 집중" to (
-                                "가장 최근에 추가한 ${f.deck.name}(${f.total}개)을 먼저 공부하고 있어요.\n\n" +
-                                    "분모 ${f.total}은 그 단어장 전체 단어 수, 분자 ${f.done}은 확실히 외운 단어 수예요. " +
-                                    "객관식·빈칸·듣고 쓰기에서 ${f.need}일 연속 맞히면 확실히 외운 단어가 돼요. 한 번 틀리면 처음부터 다시 세요.\n\n" +
-                                    "다 외울 때까지 이 단어들이 매일 나오고, 다른 단어장의 새 단어는 쉬어요. " +
-                                    "${f.total}/${f.total}이 되면 심슨·종합 단어가 다시 나와요. 설정 › 공부 설정에서 바꿀 수 있어요."
-                                )
-                        }
-                        .padding(12.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("🎯 ${f.deck.name} 집중", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text("${f.done} / ${f.total} 완료 (${f.percent}%)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    ThickProgress(f.done / f.total.coerceAtLeast(1).toFloat(), Modifier.fillMaxWidth())
-                    Text(
-                        "${f.need}일 연속 맞히면 완료 · 다 외우면 다른 단어장이 다시 나와요",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-            }
-            if (goal.anyGoal) {
-                Spacer(Modifier.height(12.dp))
-                GoalChecklist(goal) { info = it }
-            }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             if (goalsDone) {
                 // Goals met: keep going with the next new words.
                 SecondaryButton("📚 새 단어 더 배우기", onToday)
@@ -1037,6 +994,26 @@ private fun TodayCard(
                     "오늘 할 단어를 다 했어요 👍",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            // The exam deck shrinks to one small line; tap for its progress.
+            plan.focus?.let { f ->
+                Text(
+                    "🎯 ${f.deck.name} 공부 중  ›",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            info = "🎯 ${f.deck.name}" to (
+                                "확실히 외운 단어: ${f.done} / ${f.total}개 (${f.percent}%)\n\n" +
+                                    "가장 최근에 추가한 ${f.deck.name}을 먼저 공부하고 있어요. " +
+                                    "객관식·빈칸·듣고 쓰기에서 ${f.need}일 연속 맞히면 확실히 외운 단어가 돼요. 한 번 틀리면 처음부터 다시 세요.\n\n" +
+                                    "오늘 할 시험 단어는 ${plan.examToday}개예요. 다 외울 때까지 이 단어들이 매일 나오고, 다른 단어장의 새 단어는 쉬어요. " +
+                                    "${f.total}/${f.total}이 되면 심슨·종합 단어가 다시 나와요. 설정 › 공부 설정에서 바꿀 수 있어요."
+                                )
+                        }
+                        .padding(vertical = 6.dp),
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -1329,76 +1306,22 @@ object AddRequest {
     var kind by mutableStateOf<AddKind?>(null)
 }
 
-/**
- * 오늘 목표 checklist: each switched-on goal with ✅/❌ and how much is left, then why it isn't done yet.
- * Shown on the child's phone and (with family sync) on the parents' phone, so both see the same rule.
- */
+/** One row of 오늘 할 일: label, "now / goal" (green with ✓ once met), and its bar. */
 @Composable
-private fun GoalChecklist(goal: com.wordbook.app.data.DailyGoal.Status, onInfo: (Pair<String, String>) -> Unit) {
+private fun GoalLine(label: String, now: String, ok: Boolean?, progress: Float?) {
     val okColor = Color(0xFF1B7A3A)
-    val missColor = Color(0xFFB3261E)
-    val doneCount = listOf(goal.timeOn && goal.timeOk, goal.wordsOn && goal.wordsOk).count { it }
-    val onCount = listOf(goal.timeOn, goal.wordsOn).count { it }
-    val reasons = goal.reasons()
-    val explain = {
-        onInfo(
-            (if (goal.done) "✅ 오늘 목표 달성" else "❓ 왜 아직 안 끝났어요?") to buildString {
-                append("오늘 목표는 " + com.wordbook.app.data.DailyGoal.goalText(goal.goalMinutes, goal.goalWords) + "예요")
-                append(if (onCount > 1) ". 둘 다 채워야 완료예요.\n\n" else ".\n\n")
-                if (goal.timeOn) append(goal.timeLine()).append("\n")
-                if (goal.wordsOn) append(goal.wordLine()).append("\n")
-                if (reasons.isNotEmpty()) append("\n").append(reasons.joinToString("\n") { "• $it" })
-                if (goal.done) append("\n잘했어요! 🎉 낚시가 열렸어요.") else append("\n남은 것: ${goal.missing}")
-            },
-        )
-    }
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(if (goal.done) Color(0xFFE7F6EC) else Color(0xFFFDECEA).copy(alpha = 0.6f))
-            .clickable { explain() }
-            .padding(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("📋 오늘 목표", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text(
-                "${onCount}개 중 ${doneCount}개 완료",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = if (goal.done) okColor else missColor,
-            )
-        }
-        if (goal.timeOn) GoalLine(okColor, missColor, 
-            "공부 시간", "${goal.minutes} / ${goal.goalMinutes}분", goal.timeOk, "${goal.minutesLeft}분",
-            (goal.studyMs / (goal.goalMinutes * 60_000f)).coerceIn(0f, 1f),
-        )
-        if (goal.wordsOn) GoalLine(okColor, missColor, 
-            "외운 단어", "${goal.words} / ${goal.goalWords}개", goal.wordsOk, "${goal.wordsLeft}개",
-            (goal.words / goal.goalWords.toFloat()).coerceIn(0f, 1f),
-        )
-        if (!goal.done) {
-            Text(
-                goal.shortReason() + "  › 자세히",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun GoalLine(okColor: Color, missColor: Color, label: String, now: String, ok: Boolean, left: String, progress: Float) {
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(12.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(if (ok) "✅" else "❌", style = MaterialTheme.typography.labelLarge)
-        Text(" $label", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         Text(
-            now + if (ok) "" else "  ($left 더)",
-            style = MaterialTheme.typography.labelLarge,
+            now + if (ok == true) " ✓" else "",
+            style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = if (ok) okColor else missColor,
+            color = if (ok == true) okColor else MaterialTheme.colorScheme.onSurface,
         )
     }
-    Spacer(Modifier.height(4.dp))
-    ThickProgress(progress, Modifier.fillMaxWidth())
+    if (progress != null) {
+        Spacer(Modifier.height(6.dp))
+        ThickProgress(progress, Modifier.fillMaxWidth())
+    }
 }
